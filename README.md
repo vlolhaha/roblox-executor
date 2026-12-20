@@ -1,4 +1,6 @@
-# Roblox Executor (Windows x64)
+# ASYNCTAS - Roblox Executor
+
+by [@hhquan888](https://github.com/hhquan888) - executor cho Roblox: Windows x64 (inject DLL) và Android arm64 (APK patch, không root).
 
 Executor tự build cho Roblox Player: inject một DLL vào Roblox, mở console ngoài game và chạy script Luau với API executor cơ bản.
 

@@ -86,7 +86,7 @@ public class ConsoleActivity extends Activity {
 
         // ---------- Header ----------
         TextView title = new TextView(this);
-        title.setText("Executor");
+        title.setText("ASYNCTAS");
         title.setTextSize(30);
         title.setIncludeFontPadding(false);
         title.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
@@ -96,7 +96,7 @@ public class ConsoleActivity extends Activity {
                         PURPLE, CYAN, Shader.TileMode.CLAMP)));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Luau console - chạy script trong process Roblox");
+        subtitle.setText("by @hhquan888 - Luau console trong Roblox");
         subtitle.setTextSize(12);
         subtitle.setTextColor(MUTED);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(MATCH, WRAP);
