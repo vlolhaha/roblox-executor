@@ -627,8 +627,7 @@ static std::string executeScript(const std::string& src) {
 }
 
 // ---------- JNI ----------
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_roblox_client_executor_ConsoleActivity_nativeExecute(JNIEnv* env, jclass, jstring script) {
+static jstring executeJni(JNIEnv* env, jstring script) {
     g_env = env;
 
     // cache class/method HTTP trong lúc còn classloader của app
@@ -649,4 +648,14 @@ Java_com_roblox_client_executor_ConsoleActivity_nativeExecute(JNIEnv* env, jclas
 
     g_env = nullptr;
     return newJString(env, out);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_roblox_client_executor_ConsoleActivity_nativeExecute(JNIEnv* env, jclass, jstring script) {
+    return executeJni(env, script);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_roblox_client_executor_OverlayService_nativeExecute(JNIEnv* env, jclass, jstring script) {
+    return executeJni(env, script);
 }

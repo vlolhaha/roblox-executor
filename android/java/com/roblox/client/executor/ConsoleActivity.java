@@ -170,6 +170,7 @@ public class ConsoleActivity extends Activity {
         runButton = actionButton("Chạy", true);
         TextView clearButton = actionButton("Xoá log", false);
         TextView saveButton = actionButton("Lưu script", false);
+        TextView menuButton = actionButton("Menu nổi", false);
 
         LinearLayout.LayoutParams runLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         runLp.rightMargin = dp(8);
@@ -177,7 +178,10 @@ public class ConsoleActivity extends Activity {
         LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         clearLp.rightMargin = dp(8);
         actions.addView(clearButton, clearLp);
-        actions.addView(saveButton, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        saveLp.rightMargin = dp(8);
+        actions.addView(saveButton, saveLp);
+        actions.addView(menuButton, new LinearLayout.LayoutParams(0, dp(46), 1f));
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(MATCH, WRAP);
         actionsLp.topMargin = dp(12);
         root.addView(actions, actionsLp);
@@ -188,6 +192,7 @@ public class ConsoleActivity extends Activity {
             appendLine("log đã xoá.", MUTED);
         });
         saveButton.setOnClickListener(v -> showSaveDialog());
+        menuButton.setOnClickListener(v -> openFloatingMenu());
 
         // ---------- Script đã lưu ----------
         LinearLayout scriptsHead = new LinearLayout(this);
@@ -293,6 +298,19 @@ public class ConsoleActivity extends Activity {
         root.postDelayed(this::maybeRunAutoexec, 450);
     }
 
+    private boolean pendingOverlay;
+
+    private void openFloatingMenu() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            pendingOverlay = true;
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        startService(new Intent(this, OverlayService.class));
+        finish();
+    }
+
     private void showFatal(Throwable t) {
         java.io.StringWriter sw = new java.io.StringWriter();
         t.printStackTrace(new java.io.PrintWriter(sw));
@@ -380,6 +398,11 @@ public class ConsoleActivity extends Activity {
                 && Environment.isExternalStorageManager()) {
             grantButton.setVisibility(View.GONE);
             refreshScripts();
+        }
+        if (pendingOverlay && (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))) {
+            pendingOverlay = false;
+            startService(new Intent(this, OverlayService.class));
+            finish();
         }
     }
 

@@ -49,6 +49,13 @@ if 'ConsoleActivity' not in text:
 if 'MANAGE_EXTERNAL_STORAGE' not in text:
     text = text.replace('</manifest>',
         '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/></manifest>', 1)
+if 'SYSTEM_ALERT_WINDOW' not in text:
+    text = text.replace('</manifest>',
+        '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/></manifest>', 1)
+if 'OverlayService' not in text:
+    text = text.replace('</application>',
+        '<service android:name="com.roblox.client.executor.OverlayService" '
+        'android:exported="false" /></application>', 1)
 open(path, 'w', encoding='utf-8').write(text)
 print('manifest OK')
 PY
