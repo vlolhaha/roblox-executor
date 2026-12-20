@@ -73,6 +73,9 @@ if [ -n "$SPLIT" ]; then
   unzip -j -o "$SPLIT" 'lib/arm64-v8a/*' -d decoded/lib/arm64-v8a/ >/dev/null
 fi
 
+# giải phóng chỗ: base/split đã nằm trong decoded/
+rm -f "$BASE" "$SPLIT"
+
 # fix private framework resources (aapt2)
 if [ -f decoded/res/values-v34/colors.xml ]; then
   sed -i 's/@android:color\//@*android:color\//g' decoded/res/values-v34/colors.xml
