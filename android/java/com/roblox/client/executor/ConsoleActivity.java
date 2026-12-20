@@ -36,7 +36,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class ConsoleActivity extends Activity {
-    static { System.loadLibrary("executor"); }
+    private static Throwable sLoadError;
+
+    static {
+        try {
+            System.loadLibrary("executor");
+        } catch (Throwable t) {
+            sLoadError = t;
+        }
+    }
 
     private static native String nativeExecute(String script);
 
@@ -70,6 +78,15 @@ public class ConsoleActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            buildUi();
+            if (sLoadError != null) appendLine("loadLibrary lỗi: " + sLoadError, RED);
+        } catch (Throwable t) {
+            showFatal(t);
+        }
+    }
+
+    private void buildUi() {
         prefs = getSharedPreferences("executor_ui", Context.MODE_PRIVATE);
 
         getWindow().setStatusBarColor(0xFF07070B);
@@ -274,6 +291,20 @@ public class ConsoleActivity extends Activity {
                 .start();
 
         root.postDelayed(this::maybeRunAutoexec, 450);
+    }
+
+    private void showFatal(Throwable t) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        t.printStackTrace(new java.io.PrintWriter(sw));
+        TextView tv = new TextView(this);
+        tv.setText("LỖI KHỞI ĐỘNG:\n\n" + sw);
+        tv.setTextColor(RED);
+        tv.setTextSize(10);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(tv);
+        setContentView(sc);
     }
 
     @Override
