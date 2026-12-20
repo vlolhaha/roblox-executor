@@ -21,8 +21,9 @@ struct VersionOffsets {
     uintptr_t vmSlotStride;       // 0x320
     uintptr_t stateLo;            // 0x210
 
-    uintptr_t securityObject;     // offset tới security object trong lua_State
-    uintptr_t identityInSecurity; // offset identity (int) trong security object
+    uintptr_t securityObject;     // offset tới security object trong lua_State (0x60)
+    uintptr_t identityInSecurity; // offset identity (int) trong security object (0x78)
+    uintptr_t identityFactory;    // RVA factory 0x2363880(L) -> context có identity tại [ctx]
     uintptr_t luaPcall;           // RVA lua_pcall (dùng để bắt lua_State)
     uintptr_t compiler;           // RVA compile source -> bytecode (chưa xác nhận chữ ký)
     uintptr_t loader;             // RVA load bytecode vào L (chưa xác nhận chữ ký)
@@ -37,6 +38,7 @@ inline VersionOffsets g_offsets{
     0x210,     // stateLo
     96,        // securityObject (0x60)
     120,       // identityInSecurity (0x78) - trung bình, xem RE_NOTES
+    0x2363880, // identityFactory - đã xác định (printidentity dùng)
     0x23bef10, // luaPcall  - đã xác định (2.750.2046)
     0x22b6fa0, // compiler  - nghi vấn
     0x2355d5c, // loader    - wrapper loadstring (không phải primitive)

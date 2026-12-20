@@ -172,6 +172,7 @@ static bool httpRequest(const std::string& url, const std::string& method,
 // ---------- tìm module & quét bộ nhớ ----------
 static uintptr_t g_robloxBase = 0;
 static size_t g_robloxSize = 0;
+static lua_State* g_thread = nullptr;
 
 static int phdrCallback(struct dl_phdr_info* info, size_t, void*) {
     if (!info->dlpi_name || !strstr(info->dlpi_name, "libroblox.so")) return 0;
@@ -338,6 +339,48 @@ static void setIdentity(lua_State* L, int identity) {
                                              + g_offsets.securityObject);
     if (!sec) return;
     writeMem<int>(sec + g_offsets.identityInSecurity, identity);
+}
+
+// Context identity hiện hành (TLS) - factory đã xác định qua printidentity:
+// O = factory(L); identity = [O]
+static uintptr_t identityContext() {
+    if (!g_offsets.identityFactory || !g_thread) return 0;
+    using Fn = uintptr_t (*)(uintptr_t);
+    auto fn = reinterpret_cast<Fn>(g_robloxBase + g_offsets.identityFactory);
+    return fn(reinterpret_cast<uintptr_t>(g_thread));
+}
+
+static int g_savedSec = -1;
+static int g_savedCtx = -1;
+
+// nâng identity tạm thời trong lúc chạy script
+static void elevateIdentity(int identity) {
+    if (!g_thread) return;
+    if (g_offsets.securityObject) {
+        const uintptr_t sec = readMem<uintptr_t>(reinterpret_cast<uintptr_t>(g_thread)
+                                                 + g_offsets.securityObject);
+        if (sec) {
+            g_savedSec = readMem<int>(sec + g_offsets.identityInSecurity);
+            writeMem<int>(sec + g_offsets.identityInSecurity, identity);
+        }
+    }
+    const uintptr_t ctx = identityContext();
+    if (ctx) {
+        g_savedCtx = readMem<int>(ctx);
+        writeMem<int>(ctx, identity);
+    }
+}
+
+static void restoreIdentity() {
+    if (g_thread && g_savedSec >= 0 && g_offsets.securityObject) {
+        const uintptr_t sec = readMem<uintptr_t>(reinterpret_cast<uintptr_t>(g_thread)
+                                                 + g_offsets.securityObject);
+        if (sec) writeMem<int>(sec + g_offsets.identityInSecurity, g_savedSec);
+    }
+    g_savedSec = -1;
+    const uintptr_t ctx = identityContext();
+    if (ctx && g_savedCtx >= 0) writeMem<int>(ctx, g_savedCtx);
+    g_savedCtx = -1;
 }
 
 // ---------- môi trường script ----------
@@ -549,7 +592,6 @@ static int api_loadstring(lua_State* L) {
 }
 
 // ---------- khởi tạo & chạy ----------
-static lua_State* g_thread = nullptr;
 static std::string g_initError;
 
 static void setupState(lua_State* L) {
@@ -608,22 +650,27 @@ static std::string executeScript(const std::string& src) {
     g_output.clear();
     if (!ensureInit()) return "[!] " + g_initError;
 
-    std::string bytecode, err;
-    if (!compileSource(src.data(), src.size(), bytecode, err)) return "[lỗi compile] " + err;
+    constexpr int kExecutorIdentity = 7;
+    elevateIdentity(kExecutorIdentity);
 
-    if (luau_load(g_thread, "@executor", bytecode.data(), bytecode.size(), 0) != LUA_OK) {
+    std::string result;
+    std::string bytecode, err;
+    if (!compileSource(src.data(), src.size(), bytecode, err)) {
+        result = "[lỗi compile] " + err;
+    } else if (luau_load(g_thread, "@executor", bytecode.data(), bytecode.size(), 0) != LUA_OK) {
         const char* msg = lua_tolstring(g_thread, -1, nullptr);
-        std::string out = g_output + "[lỗi load] " + (msg ? msg : "?") + "\n";
+        result = g_output + "[lỗi load] " + (msg ? msg : "?") + "\n";
         lua_settop(g_thread, 0);
-        return out;
-    }
-    if (lua_pcall(g_thread, 0, 0, 0) != LUA_OK) {
+    } else if (lua_pcall(g_thread, 0, 0, 0) != LUA_OK) {
         const char* msg = lua_tolstring(g_thread, -1, nullptr);
-        std::string out = g_output + "[lỗi chạy] " + (msg ? msg : "?") + "\n";
+        result = g_output + "[lỗi chạy] " + (msg ? msg : "?") + "\n";
         lua_settop(g_thread, 0);
-        return out;
+    } else {
+        result = g_output.empty() ? "ok" : g_output;
     }
-    return g_output.empty() ? "ok" : g_output;
+
+    restoreIdentity();
+    return result;
 }
 
 // ---------- JNI ----------

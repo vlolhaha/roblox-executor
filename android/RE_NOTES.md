@@ -107,6 +107,25 @@ Bằng chứng cho thấy identity **không** nằm trực tiếp trong `lua_Sta
 - `coroutine.create` @0x415ac28: `luaL_checktype(L,1,LUA_TFUNCTION)` rồi `lua_newthread` + `lua_xmove` -
   không set identity cho thread mới.
 
+### Identity - kết quả chốt
+- Factory `0x2363880(L)` trả context TLS (arena); `[O]` = identity hiện hành, `[O+8]` = asset id.
+  `printidentity` @0x419ed18 đọc đúng `[O]` -> executor elevate/restore `[O]` quanh mỗi script
+  (`identityFactory` trong offsets.hpp = 0x2363880).
+- `SecurityIdentity` = 24 byte `{int id, pad, ptr, ptr2}`:
+  ctor `0x2353f24(obj, ptr, id)` ghi id ở `[obj]` (verify bằng disasm),
+  ctor `0x30e7614(obj, id, ptr)`, tra bảng tên @0x656c180 / mask @0x822b48 (giới hạn id <= 14).
+- `[L+96] + 0x78` là SecurityIdentity gốc của thread (độ tin cậy trung bình - 8 chỗ truy cập
+  `[x+96]` rồi `+0x78` toàn binary; `securityObject`/`identityInSecurity` trong offsets.hpp).
+- Bảng tên identity: 0 Anonymous, 1 LocalGUI, 2 GameScript, 3 ElevatedGameScript, 4 CommandBar,
+  5 StudioPlugin, 6 ElevatedStudioPlugin, 7 COM, 8 WebService, 9 Replicator, 10 Assistant,
+  11 OpenCloudSession, 12 TestingGameScript, 13 UndoStack, 14 PlayerScript.
+
+### Bytecode version (quan trọng cho loadstring)
+- VM Roblox chấp nhận bytecode version `[3..14]` hoặc `100` (hằng số ngay trong undump:
+  `cmp w8,#0x64`; `sub w8,w8,#3; cmp w8,#0xc`).
+- Luau mới nhất: `LBC_VERSION_MIN=3, MAX=14, TARGET=14, CLASSES=100` - khớp chính xác.
+  => bundle official Luau compiler (third_party/luau, gitignore) và build là chạy được.
+
 ### Hướng dự phòng đã code
 - `native/hook.cpp`: inline hook arm64 (16 byte đầu hàm, trampoline R-X).
 - `native/executor.cpp`: nếu thiếu offset ScriptContext, gắn hook `lua_pcall` (0x23bef10) để bắt `lua_State*` từ game thread.
