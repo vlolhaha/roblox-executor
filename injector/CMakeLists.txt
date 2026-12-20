@@ -1,0 +1,5 @@
+add_executable(injector injector.cpp)
+target_compile_definitions(injector PRIVATE UNICODE _UNICODE)
+if(MINGW)
+  target_link_options(injector PRIVATE -municode)
+endif()

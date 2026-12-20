@@ -1,0 +1,20 @@
+# build & trung gian
+android/native/build/
+android/classes/
+android/classes*.dex
+build/
+
+# APK/XAPK lớn - đưa qua GitHub Release, không commit
+apk/*.apk
+apk/*.xapk
+apk/*.idsig
+
+# khoá ký - KHÔNG BAO GIỜ commit
+apk/*.jks
+*.keystore
+
+# work dir của pipeline
+work/
+
+__pycache__/
+*.pyc
