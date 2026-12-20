@@ -46,7 +46,7 @@ public class ConsoleActivity extends Activity {
         }
     }
 
-    private static native String nativeExecute(String script);
+    static native String nativeExecute(String script);
 
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;

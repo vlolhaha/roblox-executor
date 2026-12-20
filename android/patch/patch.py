@@ -82,6 +82,16 @@ def patch_manifest(path, label):
             '<service android:name="com.roblox.client.executor.OverlayService" '
             'android:exported="false" /></application>', 1)
 
+    # provider tự khởi động -> gắn menu vào Activity Roblox (kiểu Delta)
+    m = re.search(r'package="([^"]+)"', text)
+    pkg = m.group(1) if m else "com.roblox.client"
+    if "ExecutorInitProvider" not in text:
+        text = text.replace(
+            "</application>",
+            '<provider android:name="com.roblox.client.executor.ExecutorInitProvider" '
+            f'android:authorities="{pkg}.executor.init" android:exported="false" '
+            'android:initOrder="1000" /></application>', 1)
+
     open(path, "w", encoding="utf-8").write(text)
 
 
