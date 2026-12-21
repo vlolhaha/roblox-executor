@@ -55,6 +55,7 @@ public class FloatingMenu extends FrameLayout {
 
     private View bubble;
     private LinearLayout panel;
+    private ScrollView panelScroll;
     private boolean panelVisible;
 
     private EditText editor;
@@ -63,6 +64,7 @@ public class FloatingMenu extends FrameLayout {
 
     private LinearLayout logList;
     private ScrollView logScroll;
+    private View headerBar;
 
     private Switch autoSwitch;
     private SharedPreferences prefs;
@@ -78,9 +80,19 @@ public class FloatingMenu extends FrameLayout {
 
         panel = buildPanel();
         bubble = buildBubble();
-        addView(panel);
+        // bọc panel trong ScrollView để không bị đẩy khỏi màn hình (nhất là màn ngang)
+        panelScroll = new ScrollView(activity);
+        panelScroll.setFillViewport(true);
+        panelScroll.addView(panel);
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        scrollLp.topMargin = dp(8);
+        panelScroll.setLayoutParams(scrollLp);
+        addView(panelScroll);
         addView(bubble);
-        panel.setVisibility(GONE);
+        panelScroll.setVisibility(GONE);
+        // kéo panel bằng header để tránh vùng topbar của Roblox
+        makeDraggable(headerBar, panelScroll);
 
         log("ASYNCTAS sẵn sàng. (build 4: attach cả 2 activity)", MUTED);
         log("script: " + ScriptStore.scriptsDir(activity).getAbsolutePath(), MUTED);
@@ -207,10 +219,11 @@ public class FloatingMenu extends FrameLayout {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.leftMargin = dp(12);
         lp.rightMargin = dp(12);
-        lp.topMargin = dp(110);
         root.setLayoutParams(lp);
 
-        root.addView(buildHeader());
+        View header = buildHeader();
+        root.addView(header);
+        this.headerBar = header;
 
         View accent = new View(activity);
         accent.setBackground(gradient(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -513,6 +526,34 @@ public class FloatingMenu extends FrameLayout {
         logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    private void makeDraggable(View handle, View target) {
+        if (handle == null) return;
+        handle.setOnTouchListener(new OnTouchListener() {
+            float downX, downY;
+            int startLeft, startTop;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) target.getLayoutParams();
+                switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startLeft = lp.leftMargin;
+                    startTop = lp.topMargin;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    lp.leftMargin = Math.max(0, (int) (startLeft + e.getRawX() - downX));
+                    lp.topMargin = Math.max(0, (int) (startTop + e.getRawY() - downY));
+                    target.setLayoutParams(lp);
+                    return true;
+                default:
+                    return false;
+                }
+            }
+        });
+    }
+
     private void togglePanel() {
         if (panelVisible) closePanel();
         else openPanel();
@@ -520,15 +561,15 @@ public class FloatingMenu extends FrameLayout {
 
     private void openPanel() {
         panelVisible = true;
-        panel.setVisibility(VISIBLE);
-        panel.setAlpha(0f);
-        panel.setScaleX(0.96f);
-        panel.setScaleY(0.96f);
-        panel.post(() -> {
+        panelScroll.setVisibility(VISIBLE);
+        panelScroll.setAlpha(0f);
+        panelScroll.setScaleX(0.96f);
+        panelScroll.setScaleY(0.96f);
+        panelScroll.post(() -> {
             if (!panelVisible) return;
-            panel.setPivotX(panel.getWidth() / 2f);
-            panel.setPivotY(0f);
-            panel.animate()
+            panelScroll.setPivotX(panelScroll.getWidth() / 2f);
+            panelScroll.setPivotY(0f);
+            panelScroll.animate()
                     .alpha(1f).scaleX(1f).scaleY(1f)
                     .setDuration(180)
                     .setInterpolator(new DecelerateInterpolator())
@@ -539,10 +580,10 @@ public class FloatingMenu extends FrameLayout {
     private void closePanel() {
         if (!panelVisible) return;
         panelVisible = false;
-        panel.animate()
+        panelScroll.animate()
                 .alpha(0f).scaleX(0.96f).scaleY(0.96f)
                 .setDuration(130)
-                .withEndAction(() -> panel.setVisibility(GONE))
+                .withEndAction(() -> panelScroll.setVisibility(GONE))
                 .start();
     }
 
