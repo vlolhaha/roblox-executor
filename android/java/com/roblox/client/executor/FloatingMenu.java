@@ -82,7 +82,7 @@ public class FloatingMenu extends FrameLayout {
         addView(bubble);
         panel.setVisibility(GONE);
 
-        log("ASYNCTAS sẵn sàng.", MUTED);
+        log("ASYNCTAS sẵn sàng. (build 4: attach cả 2 activity)", MUTED);
         log("script: " + ScriptStore.scriptsDir(activity).getAbsolutePath(), MUTED);
         String dump = ExecLog.dump();
         if (!dump.isEmpty()) {

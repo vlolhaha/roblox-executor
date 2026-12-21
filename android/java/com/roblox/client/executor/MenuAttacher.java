@@ -15,8 +15,9 @@ class MenuAttacher implements Application.ActivityLifecycleCallbacks {
 
     static boolean isHostActivity(Activity a) {
         String name = a.getClass().getName();
-        // ActivityNativeMain = activity của trải nghiệm; ConsoleActivity chỉ để test.
-        return name.contains("ActivityNativeMain") || name.contains("ConsoleActivity");
+        // gắn cả 2 activity chính của Roblox để chắc chắn có menu trong trải nghiệm
+        return name.contains("MainGameActivity") || name.contains("ActivityNativeMain")
+                || name.contains("ConsoleActivity");
     }
 
     private void attachTo(final Activity a) {
