@@ -39,11 +39,8 @@ path = 'decoded/AndroidManifest.xml'
 text = open(path, encoding='utf-8').read()
 text = re.sub(r' android:(requiredSplitTypes|splitTypes|isSplitRequired)="[^"]*"', '', text)
 activity = ('<activity android:name="com.roblox.client.executor.ConsoleActivity" '
-            f'android:exported="true" android:label="{label}" '
-            'android:theme="@android:style/Theme.NoTitleBar">'
-            '<intent-filter><action android:name="android.intent.action.MAIN" />'
-            '<category android:name="android.intent.category.LAUNCHER" />'
-            '</intent-filter></activity>')
+            f'android:exported="false" android:label="{label}" '
+            'android:theme="@android:style/Theme.NoTitleBar" />')
 if 'ConsoleActivity' not in text:
     text = text.replace('</application>', activity + '</application>', 1)
 if 'MANAGE_EXTERNAL_STORAGE' not in text:

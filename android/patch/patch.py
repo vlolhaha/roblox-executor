@@ -41,17 +41,12 @@ def next_dex_name(apk_path):
 def patch_manifest(path, label):
     text = open(path, encoding="utf-8").read()
 
-    # thêm icon Executor thứ hai (cùng app, cùng process với Roblox)
-    if ACTIVITY not in text:
+    # chỉ 1 icon Roblox duy nhất: ConsoleActivity không có intent-filter LAUNCHER
+    if 'ConsoleActivity' not in text:
         activity = (
-            f'<activity android:name="{ACTIVITY}" android:exported="true" '
+            f'<activity android:name="{ACTIVITY}" android:exported="false" '
             f'android:label="{label}" '
-            'android:theme="@android:style/Theme.NoTitleBar">'
-            "<intent-filter>"
-            '<action android:name="android.intent.action.MAIN" />'
-            '<category android:name="android.intent.category.LAUNCHER" />'
-            "</intent-filter>"
-            "</activity>"
+            'android:theme="@android:style/Theme.NoTitleBar" />'
         )
         text = text.replace("</application>", activity + "</application>", 1)
 

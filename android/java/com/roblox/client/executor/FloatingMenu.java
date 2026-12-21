@@ -158,6 +158,18 @@ public class FloatingMenu extends FrameLayout {
         hide.setTextColor(MUTED);
         hide.setPadding(dp(14), 0, dp(6), 0);
         hide.setOnClickListener(v -> togglePanel());
+        TextView gear = new TextView(activity);
+        gear.setText("⚙");
+        gear.setTextSize(16);
+        gear.setTextColor(MUTED);
+        gear.setPadding(dp(10), 0, dp(10), 0);
+        gear.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new android.content.Intent(activity, ConsoleActivity.class));
+            } catch (Throwable ignored) {
+            }
+        });
+        head.addView(gear);
         head.addView(hide);
         root.addView(head);
 
