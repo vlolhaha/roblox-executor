@@ -29,6 +29,11 @@ unzip -q "$XAPK"
 BASE=$(ls com.*.apk 2>/dev/null | head -1)
 SPLIT=$(ls config.arm64_v8a.apk 2>/dev/null | head -1)
 [ -n "$BASE" ] || { echo "không thấy base APK trong XAPK"; exit 1; }
+# tuỳ chọn: dùng base APK đã patch smali
+if [ -n "${PATCHED_BASE:-}" ]; then
+  cp "$PATCHED_BASE" "$BASE"
+  echo "+ dùng base đã patch: $PATCHED_BASE"
+fi
 
 java -jar "$APKTOOL" d -s -f -o decoded "$BASE" >/dev/null
 
@@ -53,13 +58,7 @@ if 'OverlayService' not in text:
     text = text.replace('</application>',
         '<service android:name="com.roblox.client.executor.OverlayService" '
         'android:exported="false" /></application>', 1)
-m = re.search(r'package="([^"]+)"', text)
-pkg = m.group(1) if m else 'com.roblox.client'
-if 'ExecutorInitProvider' not in text:
-    text = text.replace('</application>',
-        '<provider android:name="com.roblox.client.executor.ExecutorInitProvider" '
-        f'android:authorities="{pkg}.executor.init" android:exported="false" android:multiprocess="true" '
-        'android:initOrder="1000" /></application>', 1)
+# menu attach qua patch smali (MenuBootstrap.attach) - không cần provider
 open(path, 'w', encoding='utf-8').write(text)
 print('manifest OK')
 PY
