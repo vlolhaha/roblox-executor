@@ -18,6 +18,10 @@
 
 #include "offsets.hpp"
 
+#ifdef EXECUTOR_HAS_SHADOWHOOK
+#include <shadowhook.h>
+#endif
+
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "executor", __VA_ARGS__)
 
 // ---------- Luau C API (resolve lúc runtime từ libroblox.so) ----------
@@ -172,6 +176,16 @@ static bool httpRequest(const std::string& url, const std::string& method,
 static uintptr_t g_robloxBase = 0;
 static size_t g_robloxSize = 0;
 static lua_State* g_thread = nullptr;
+
+// thread bắt được từ hook lua_newthread (Dobby)
+static void* g_capturedThread = nullptr;
+static lua_State* (*g_origNewthread)(lua_State*) = nullptr;
+
+static lua_State* hookNewthread(lua_State* L) {
+    g_capturedThread = L;
+    if (g_origNewthread) return g_origNewthread(L);
+    return L;
+}
 
 static int phdrCallback(struct dl_phdr_info* info, size_t, void*) {
     if (!info->dlpi_name || !strstr(info->dlpi_name, "libroblox.so")) return 0;
@@ -626,11 +640,37 @@ static bool ensureInit() {
         }
         lua_State* L = globalState();
         if (!L) {
+#ifdef EXECUTOR_HAS_SHADOWHOOK
+            // dự phòng: bắt lua_State từ lua_newthread bằng ShadowHook
+            if (lua_newthread) {
+                shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false);
+                void* stub = shadowhook_hook_func_addr((void*)lua_newthread,
+                                                       (void*)hookNewthread,
+                                                       (void**)&g_origNewthread);
+                if (stub) {
+                    phase = 1;
+                    g_initError = "chưa có state: đã gắn hook lua_newthread. Vào game rồi thử lại.";
+                    return false;
+                }
+            }
+#endif
             g_initError = "không lấy được Luau state (thiếu offset dataModel/findService trong offsets.hpp)";
             return false;
         }
         setupState(L);
         phase = 2;
+        return g_thread != nullptr;
+    }
+    if (phase == 1) {
+        if (!g_capturedThread) {
+            g_initError = "hook chưa bắt được state - vào game rồi thử lại.";
+            return false;
+        }
+        setupState(reinterpret_cast<lua_State*>(g_capturedThread));
+        if (g_thread) {
+            phase = 2;
+            g_initError.clear();
+        }
         return g_thread != nullptr;
     }
     return g_thread != nullptr;
