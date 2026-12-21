@@ -56,7 +56,9 @@ class MenuAttacher implements Application.ActivityLifecycleCallbacks {
                             ViewGroup.LayoutParams.MATCH_PARENT));
                 }
                 // màn hình chính (không có surface game) thì ẩn hẳn menu
-                menu.setVisibility(hasSurface(decor) ? View.VISIBLE : View.GONE);
+                // BẢN DIAGNOSTIC: luôn hiện để đọc được log trên máy
+                menu.setVisibility(View.VISIBLE);
+                ExecLog.w(a, "attach ok, surface=" + hasSurface(decor));
             } catch (Throwable t) {
                 ExecLog.w(a, "attach fail", t);
             }

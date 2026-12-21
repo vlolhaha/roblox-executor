@@ -14,15 +14,27 @@ import java.util.Locale;
 final class ExecLog {
     private ExecLog() {}
 
+    private static final java.util.ArrayDeque<String> RECENT = new java.util.ArrayDeque<>();
+    private static final int RECENT_MAX = 120;
+
+    static synchronized String dump() {
+        StringBuilder sb = new StringBuilder();
+        for (String line : RECENT) sb.append(line).append('\n');
+        return sb.toString();
+    }
+
     static void w(Context ctx, String msg) {
+        String line = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + " " + msg;
+        synchronized (ExecLog.class) {
+            RECENT.addLast(line);
+            while (RECENT.size() > RECENT_MAX) RECENT.removeFirst();
+        }
         if (ctx == null) return;
         try {
             File dir = ScriptStore.root(ctx);
             File f = new File(dir, "executor.log");
-            String line = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date())
-                    + " " + msg + "\n";
             try (FileOutputStream out = new FileOutputStream(f, true)) {
-                out.write(line.getBytes("UTF-8"));
+                out.write((line + "\n").getBytes("UTF-8"));
             }
         } catch (Throwable ignored) {
         }

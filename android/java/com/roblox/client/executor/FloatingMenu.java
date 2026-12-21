@@ -84,12 +84,10 @@ public class FloatingMenu extends FrameLayout {
 
         log("ASYNCTAS sẵn sàng.", MUTED);
         log("script: " + ScriptStore.scriptsDir(activity).getAbsolutePath(), MUTED);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        executor.shutdownNow();
+        String dump = ExecLog.dump();
+        if (!dump.isEmpty()) {
+            for (String line : dump.split("\n")) log(line, MUTED);
+        }
     }
 
     // ---------- tiện ích ----------
