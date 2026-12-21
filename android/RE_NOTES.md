@@ -131,6 +131,13 @@ Bằng chứng cho thấy identity **không** nằm trực tiếp trong `lua_Sta
 - `native/executor.cpp`: nếu thiếu offset ScriptContext, gắn hook `lua_pcall` (0x23bef10) để bắt `lua_State*` từ game thread.
 - Compile-check bằng NDK: OK; asm handler đã kiểm tra bằng objdump (adr/str/ldr/br đúng).
 
+### Kết quả test hook (quan trọng)
+- Test logic hook bằng qemu-aarch64 (cross-compile gcc-aarch64-linux-gnu): **HOOK_OK** -
+  handler bắt đúng x0, trampoline chạy đúng prologue, hàm gốc trả đúng kết quả.
+- Trên máy thật: crash khi hook chạy -> Android chặn thi hành code đã sửa trong `libroblox.so`
+  (execmod / W^X), không phải bug hook. => KHÔNG dùng inline hook text; đã bỏ khỏi executor.
+- Hướng còn lại: tìm offset `dataModel`/`findService` để lấy state qua ScriptContext (không sửa code Roblox).
+
 ## Việc còn lại
 
 1. Xác định `luau_load` thật (ứng viên 0x31bc784 / 0x31bcd04 / 0x31bd27c)

@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "offsets.hpp"
-#include "hook.hpp"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "executor", __VA_ARGS__)
 
@@ -627,37 +626,11 @@ static bool ensureInit() {
         }
         lua_State* L = globalState();
         if (!L) {
-            // dự phòng: bắt lua_State từ lua_newthread (ít gọi, đã xác định)
-            static bool hooked = false;
-            if (!hooked && lua_newthread &&
-                hook::install(reinterpret_cast<uintptr_t>(lua_newthread),
-                              (void*)hook_lua_pcall_entry)) {
-                hooked = true;
-                phase = 1;
-                g_initError = "chưa có state: đã gắn hook lua_newthread. Vào game rồi thử lại.";
-                return false;
-            }
-            if (hooked && g_capturedL) {
-                L = reinterpret_cast<lua_State*>(g_capturedL);
-            } else {
-                g_initError = "không lấy được Luau state (kiểm tra offsets.hpp)";
-                return false;
-            }
+            g_initError = "không lấy được Luau state (thiếu offset dataModel/findService trong offsets.hpp)";
+            return false;
         }
         setupState(L);
         phase = 2;
-        return g_thread != nullptr;
-    }
-    if (phase == 1) {
-        if (!g_capturedL) {
-            g_initError = "hook chưa bắt được state - vào game chạy 1 script rồi thử lại.";
-            return false;
-        }
-        setupState(reinterpret_cast<lua_State*>(g_capturedL));
-        if (g_thread) {
-            phase = 2;
-            g_initError.clear();
-        }
         return g_thread != nullptr;
     }
     return g_thread != nullptr;

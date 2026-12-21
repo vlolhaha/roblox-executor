@@ -4,7 +4,7 @@ project(executor LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(executor SHARED executor.cpp hook.cpp)
+add_library(executor SHARED executor.cpp)
 target_link_libraries(executor PRIVATE android log)
 # Android 15+ yêu cầu page size 16KB cho native lib
 target_link_options(executor PRIVATE -Wl,-z,max-page-size=16384)
