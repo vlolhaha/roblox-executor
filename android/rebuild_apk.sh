@@ -58,7 +58,7 @@ pkg = m.group(1) if m else 'com.roblox.client'
 if 'ExecutorInitProvider' not in text:
     text = text.replace('</application>',
         '<provider android:name="com.roblox.client.executor.ExecutorInitProvider" '
-        f'android:authorities="{pkg}.executor.init" android:exported="false" '
+        f'android:authorities="{pkg}.executor.init" android:exported="false" android:multiprocess="true" '
         'android:initOrder="1000" /></application>', 1)
 open(path, 'w', encoding='utf-8').write(text)
 print('manifest OK')

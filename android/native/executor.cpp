@@ -604,7 +604,7 @@ static void setupState(lua_State* L) {
 static bool ensureInit() {
     if (g_thread) return true;
 
-    static int phase = 0; // 0 = chưa init, 1 = đã hook chờ bắt state, 2 = xong
+    static int phase = 0; // 0 = chưa init, 2 = xong
     if (phase == 0) {
         dl_iterate_phdr(phdrCallback, nullptr);
         if (!g_robloxBase) {
@@ -615,32 +615,13 @@ static bool ensureInit() {
             g_initError = "thiếu signature hàm Luau (xem kSigs)";
             return false;
         }
-        if (lua_State* L = globalState()) {
-            setupState(L);
-            phase = 2;
-            return g_thread != nullptr;
-        }
-        // dự phòng: bắt lua_State từ lua_pcall khi chưa có offset ScriptContext
-        if (g_offsets.luaPcall &&
-            hook::install(g_robloxBase + g_offsets.luaPcall, (void*)hook_lua_pcall_entry)) {
-            phase = 1;
-            g_initError = "chưa có state: đã gắn hook lua_pcall. Vào game chạy 1 script rồi thử lại.";
+        lua_State* L = globalState();
+        if (!L) {
+            g_initError = "không lấy được Luau state (kiểm tra offsets.hpp)";
             return false;
         }
-        g_initError = "không lấy được Luau state (kiểm tra offsets.hpp)";
-        return false;
-    }
-
-    if (phase == 1) {
-        if (!g_capturedL) {
-            g_initError = "hook chưa bắt được state - vào game chạy 1 script rồi thử lại.";
-            return false;
-        }
-        setupState(reinterpret_cast<lua_State*>(g_capturedL));
-        if (g_thread) {
-            phase = 2;
-            g_initError.clear();
-        }
+        setupState(L);
+        phase = 2;
         return g_thread != nullptr;
     }
     return g_thread != nullptr;

@@ -2,62 +2,100 @@ package com.roblox.client.executor;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-// Menu nổi gắn thẳng vào Activity của Roblox (kiểu DeltaX/KRNL):
-// bong bóng ⚡ kéo được, bấm để mở/đóng panel. Không cần quyền overlay.
+// Menu nổi kiểu KRNL cho executor: bong bóng ⚡ kéo được, panel tối 3 tab
+// (Script / Log / Cài đặt). Gắn thẳng vào decor view của Activity - không cần
+// quyền overlay, không AndroidX.
 public class FloatingMenu extends FrameLayout {
 
-    private static final int PURPLE = 0xFF8B5CF6;
-    private static final int CYAN = 0xFF22D3EE;
+    private static final int BG_TOP = 0xFF0B0B12;
+    private static final int BG_BOTTOM = 0xFF12121C;
+    private static final int CARD = 0xFF15151F;
     private static final int TEXT = 0xFFEDEDF2;
     private static final int MUTED = 0xFF8A8A9E;
+    private static final int DIM = 0xFF5A5A6E;
+    private static final int PURPLE = 0xFF8B5CF6;
+    private static final int BLURPLE = 0xFF5865F2;
+    private static final int CYAN = 0xFF22D3EE;
     private static final int GREEN = 0xFF4ADE80;
     private static final int RED = 0xFFFF5C6C;
+    private static final int ECHO = 0xFFB49CFF;
+    private static final int MAX_LOG_LINES = 200;
 
     private final Activity activity;
-    private final View bubble;
-    private final View panel;
-    private LinearLayout output;
-    private ScrollView outputScroll;
-    private EditText editor;
-    private TextView status;
-    private boolean panelVisible;
-
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private final TextView[] tabs = new TextView[3];
+    private final View[] pages = new View[3];
+
+    private View bubble;
+    private LinearLayout panel;
+    private boolean panelVisible;
+
+    private EditText editor;
+    private TextView runButton;
+    private TextView status;
+
+    private LinearLayout logList;
+    private ScrollView logScroll;
+
+    private Switch autoSwitch;
+    private SharedPreferences prefs;
+
+    private int pending;
 
     public FloatingMenu(Activity activity) {
         super(activity);
         this.activity = activity;
         setClipChildren(false);
         setClipToPadding(false);
+        prefs = activity.getSharedPreferences("executor_ui", Context.MODE_PRIVATE);
 
-        bubble = buildBubble();
         panel = buildPanel();
-        addView(bubble);
+        bubble = buildBubble();
         addView(panel);
+        addView(bubble);
         panel.setVisibility(GONE);
+
+        log("ASYNCTAS sẵn sàng.", MUTED);
+        log("script: " + ScriptStore.scriptsDir(activity).getAbsolutePath(), MUTED);
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        executor.shutdownNow();
+    }
+
+    // ---------- tiện ích ----------
+
     private int dp(float v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private GradientDrawable rounded(int color, float radius) {
@@ -67,22 +105,53 @@ public class FloatingMenu extends FrameLayout {
         return g;
     }
 
-    // ---------- bong bóng ----------
+    private GradientDrawable gradient(GradientDrawable.Orientation orientation,
+            int[] colors, float radius) {
+        GradientDrawable g = new GradientDrawable(orientation, colors);
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    private TextView text(String value, float size, int color, boolean bold) {
+        TextView t = new TextView(activity);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private TextView sectionLabel(String value) {
+        TextView t = text(value, 10, 0xFF9C8CFF, true);
+        t.setLetterSpacing(0.18f);
+        return t;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(activity);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    // ---------- bong bóng nổi ----------
 
     private View buildBubble() {
         TextView b = new TextView(activity);
         b.setText("⚡");
-        b.setTextSize(20);
+        b.setTextSize(22);
+        b.setTextColor(0xFFFFFFFF);
         b.setGravity(Gravity.CENTER);
+        b.setContentDescription("Mở menu executor");
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{PURPLE, CYAN});
+                new int[]{PURPLE, BLURPLE});
         bg.setShape(GradientDrawable.OVAL);
         b.setBackground(bg);
-        b.setElevation(dp(8));
+        b.setElevation(dp(30));
+
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(52), dp(52));
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.leftMargin = dp(10);
-        lp.topMargin = dp(90);
+        lp.leftMargin = dp(14);
+        lp.topMargin = dp(40);
         b.setLayoutParams(lp);
 
         b.setOnTouchListener(new OnTouchListener() {
@@ -105,8 +174,10 @@ public class FloatingMenu extends FrameLayout {
                     int dx = (int) (e.getRawX() - downX);
                     int dy = (int) (e.getRawY() - downY);
                     if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) moved = true;
-                    p.leftMargin = Math.max(0, Math.min(getWidth() - v.getWidth(), startX + dx));
-                    p.topMargin = Math.max(0, Math.min(getHeight() - v.getHeight(), startY + dy));
+                    int maxX = Math.max(0, getWidth() - v.getWidth());
+                    int maxY = Math.max(0, getHeight() - v.getHeight());
+                    p.leftMargin = Math.max(0, Math.min(maxX, startX + dx));
+                    p.topMargin = Math.max(0, Math.min(maxY, startY + dy));
                     v.setLayoutParams(p);
                     return true;
                 }
@@ -123,59 +194,115 @@ public class FloatingMenu extends FrameLayout {
 
     // ---------- panel ----------
 
-    private View buildPanel() {
-        LinearLayout root = new LinearLayout(activity);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+    private LinearLayout buildPanel() {
+        LinearLayout root = column();
+        root.setPadding(dp(16), dp(16), dp(16), dp(14));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF20C0C14, 0xF208080D});
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), 0x40FFFFFF);
+                new int[]{BG_TOP, BG_BOTTOM});
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
         root.setBackground(bg);
-        root.setElevation(dp(12));
+        root.setElevation(dp(24));
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.leftMargin = dp(10);
-        lp.rightMargin = dp(10);
-        lp.topMargin = dp(150);
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        lp.topMargin = dp(110);
         root.setLayoutParams(lp);
 
+        root.addView(buildHeader());
+
+        View accent = new View(activity);
+        accent.setBackground(gradient(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{PURPLE, BLURPLE, CYAN}, 999));
+        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(dp(52), dp(2));
+        accentLp.topMargin = dp(12);
+        root.addView(accent, accentLp);
+
+        LinearLayout tabRow = new LinearLayout(activity);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tabRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tabRowLp.topMargin = dp(12);
+        root.addView(tabRow, tabRowLp);
+
+        String[] names = {"Script", "Log", "Cài đặt"};
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            TextView pill = text(names[i], 12, MUTED, true);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(10), dp(8), dp(10), dp(8));
+            pill.setOnClickListener(v -> selectTab(index));
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < names.length - 1) pillLp.rightMargin = dp(8);
+            tabRow.addView(pill, pillLp);
+            tabs[i] = pill;
+        }
+
+        LinearLayout host = column();
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hostLp.topMargin = dp(12);
+        root.addView(host, hostLp);
+
+        pages[0] = buildScriptTab();
+        pages[1] = buildLogTab();
+        pages[2] = buildSettingsTab();
+        for (View p : pages) {
+            host.addView(p);
+            p.setVisibility(GONE);
+        }
+
+        selectTab(0);
+        return root;
+    }
+
+    private View buildHeader() {
         LinearLayout head = new LinearLayout(activity);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(activity);
-        title.setText("ASYNCTAS");
-        title.setTextColor(TEXT);
-        title.setTextSize(16);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView hide = new TextView(activity);
-        hide.setText("−");
-        hide.setTextSize(24);
-        hide.setTextColor(MUTED);
-        hide.setPadding(dp(14), 0, dp(6), 0);
-        hide.setOnClickListener(v -> togglePanel());
-        TextView gear = new TextView(activity);
-        gear.setText("⚙");
-        gear.setTextSize(16);
-        gear.setTextColor(MUTED);
-        gear.setPadding(dp(10), 0, dp(10), 0);
-        gear.setOnClickListener(v -> {
-            try {
-                activity.startActivity(new android.content.Intent(activity, ConsoleActivity.class));
-            } catch (Throwable ignored) {
-            }
-        });
-        head.addView(gear);
-        head.addView(hide);
-        root.addView(head);
+
+        TextView logo = text("A", 18, 0xFFFFFFFF, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable logoBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{PURPLE, BLURPLE});
+        logoBg.setShape(GradientDrawable.OVAL);
+        logo.setBackground(logoBg);
+        logo.setElevation(dp(4));
+        head.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        LinearLayout titles = column();
+        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titlesLp.leftMargin = dp(10);
+        head.addView(titles, titlesLp);
+
+        TextView title = text("ASYNCTAS", 17, TEXT, true);
+        title.setLetterSpacing(0.06f);
+        titles.addView(title);
+        titles.addView(text("by @hhquan888", 11, MUTED, false));
+
+        TextView hide = text("−", 22, MUTED, true);
+        hide.setGravity(Gravity.CENTER);
+        hide.setContentDescription("Thu nhỏ menu");
+        hide.setBackground(rounded(0x14FFFFFF, 999));
+        hide.setOnClickListener(v -> closePanel());
+        head.addView(hide, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        return head;
+    }
+
+    // ---------- tab Script ----------
+
+    private View buildScriptTab() {
+        LinearLayout tab = column();
 
         editor = new EditText(activity);
         editor.setHint("script Luau...");
-        editor.setHintTextColor(0xFF5A5A6E);
+        editor.setHintTextColor(DIM);
         editor.setTextColor(TEXT);
         editor.setTextSize(13);
         editor.setTypeface(Typeface.MONOSPACE);
@@ -183,82 +310,242 @@ public class FloatingMenu extends FrameLayout {
         editor.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        editor.setBackground(rounded(0xFF15151F, 12));
-        editor.setPadding(dp(10), dp(8), dp(10), dp(8));
+        editor.setHorizontallyScrolling(false);
+        editor.setBackground(rounded(CARD, 12));
+        editor.setPadding(dp(12), dp(10), dp(12), dp(10));
         editor.setMinLines(4);
-        LinearLayout.LayoutParams edLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(110));
-        edLp.topMargin = dp(10);
-        root.addView(editor, edLp);
+        tab.addView(editor, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(130)));
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(8), 0, 0);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(10);
+        tab.addView(actions, actionsLp);
 
-        TextView run = pillButton("Chạy", true);
-        TextView clear = pillButton("Xoá log", false);
-        TextView save = pillButton("Lưu", false);
-        actions.addView(run, rowLp());
-        actions.addView(clear, rowLp());
-        actions.addView(save, rowLp());
-        root.addView(actions);
+        runButton = actionButton("Chạy", true);
+        TextView clearButton = actionButton("Xoá", false);
+        TextView saveButton = actionButton("Lưu", false);
+        actions.addView(runButton, buttonLp(true));
+        actions.addView(clearButton, buttonLp(true));
+        actions.addView(saveButton, buttonLp(false));
 
-        outputScroll = new ScrollView(activity);
-        output = new LinearLayout(activity);
-        output.setOrientation(LinearLayout.VERTICAL);
-        outputScroll.addView(output);
-        LinearLayout.LayoutParams outLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(140));
-        outLp.topMargin = dp(8);
-        root.addView(outputScroll, outLp);
+        runButton.setOnClickListener(v -> runScript(editor.getText().toString()));
+        clearButton.setOnClickListener(v -> {
+            editor.setText("");
+            log("đã xoá editor.", MUTED);
+        });
+        saveButton.setOnClickListener(v -> saveScript());
 
-        status = new TextView(activity);
-        status.setTextSize(10);
-        status.setTextColor(MUTED);
-        root.addView(status);
+        status = text("sẵn sàng", 10, MUTED, false);
+        status.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(8);
+        tab.addView(status, statusLp);
 
-        run.setOnClickListener(v -> runScript(editor.getText().toString()));
-        clear.setOnClickListener(v -> output.removeAllViews());
-        save.setOnClickListener(v -> saveScript());
-
-        log("menu sẵn sàng. Kéo ⚡ để di chuyển, bấm để mở.", MUTED);
-        return root;
+        return tab;
     }
 
-    private LinearLayout.LayoutParams rowLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        lp.rightMargin = dp(8);
+    // ---------- tab Log ----------
+
+    private View buildLogTab() {
+        LinearLayout tab = column();
+
+        LinearLayout head = new LinearLayout(activity);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(sectionLabel("NHẬT KÝ"), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView clear = text("Xoá log", 11, MUTED, true);
+        clear.setPadding(dp(8), dp(2), dp(2), dp(2));
+        clear.setOnClickListener(v -> logList.removeAllViews());
+        head.addView(clear);
+        tab.addView(head);
+
+        logScroll = new ScrollView(activity);
+        logScroll.setFillViewport(true);
+        logScroll.setBackground(rounded(CARD, 12));
+        logScroll.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        logList = column();
+        logScroll.addView(logList, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(210));
+        scrollLp.topMargin = dp(8);
+        tab.addView(logScroll, scrollLp);
+
+        return tab;
+    }
+
+    // ---------- tab Cài đặt ----------
+
+    private View buildSettingsTab() {
+        LinearLayout tab = column();
+
+        LinearLayout autoCard = new LinearLayout(activity);
+        autoCard.setOrientation(LinearLayout.HORIZONTAL);
+        autoCard.setGravity(Gravity.CENTER_VERTICAL);
+        autoCard.setBackground(rounded(CARD, 12));
+        autoCard.setPadding(dp(12), dp(12), dp(10), dp(12));
+
+        LinearLayout autoTexts = column();
+        autoCard.addView(autoTexts, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        autoTexts.addView(text("Auto-exec", 14, TEXT, true));
+
+        TextView autoSub = text("chạy mọi script trong autoexec/ khi mở app", 11, MUTED, false);
+        LinearLayout.LayoutParams autoSubLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        autoSubLp.topMargin = dp(2);
+        autoTexts.addView(autoSub, autoSubLp);
+
+        autoSwitch = new Switch(activity);
+        autoSwitch.setChecked(prefs.getBoolean("autoexec", false));
+        autoSwitch.setThumbTintList(ColorStateList.valueOf(PURPLE));
+        autoSwitch.setTrackTintList(ColorStateList.valueOf(0xFF2A2A3E));
+        autoSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.edit().putBoolean("autoexec", checked).apply();
+            log(checked ? "auto-exec: bật" : "auto-exec: tắt", MUTED);
+        });
+        autoCard.addView(autoSwitch);
+        tab.addView(autoCard, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView pathLabel = sectionLabel("THƯ MỤC SCRIPT");
+        LinearLayout.LayoutParams pathLabelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pathLabelLp.topMargin = dp(12);
+        tab.addView(pathLabel, pathLabelLp);
+
+        TextView path = text(ScriptStore.scriptsDir(activity).getAbsolutePath(), 11, TEXT, false);
+        path.setTypeface(Typeface.MONOSPACE);
+        path.setTextIsSelectable(true);
+        path.setBackground(rounded(CARD, 12));
+        path.setPadding(dp(10), dp(9), dp(10), dp(9));
+        LinearLayout.LayoutParams pathLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pathLp.topMargin = dp(6);
+        tab.addView(path, pathLp);
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        tab.addView(actions, actionsLp);
+
+        TextView console = actionButton("Mở console", true);
+        TextView close = actionButton("Đóng menu", false);
+        actions.addView(console, buttonLp(true));
+        actions.addView(close, buttonLp(false));
+
+        console.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new Intent(activity, ConsoleActivity.class));
+            } catch (Throwable t) {
+                log("không mở được console: " + t, RED);
+                ExecLog.w(activity, "open console fail", t);
+            }
+        });
+        close.setOnClickListener(v -> closePanel());
+
+        return tab;
+    }
+
+    // ---------- nút ----------
+
+    private LinearLayout.LayoutParams buttonLp(boolean withGap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        if (withGap) lp.rightMargin = dp(8);
         return lp;
     }
 
-    private TextView pillButton(String label, boolean primary) {
-        TextView b = new TextView(activity);
-        b.setText(label);
-        b.setTextSize(13);
-        b.setTextColor(primary ? 0xFF0B0B12 : TEXT);
+    private TextView actionButton(String label, boolean primary) {
+        TextView b = text(label, 13, primary ? 0xFF0B0B12 : TEXT, true);
         b.setGravity(Gravity.CENTER);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        if (primary) {
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{PURPLE, CYAN});
-            g.setCornerRadius(dp(12));
-            b.setBackground(g);
-        } else {
-            b.setBackground(rounded(0xFF1D1D2A, 12));
-        }
+        GradientDrawable content = primary
+                ? gradient(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{PURPLE, BLURPLE}, 12)
+                : rounded(0xFF1D1D2A, 12);
+        if (!primary) content.setStroke(Math.max(1, dp(1)), 0xFF2E2E42);
+        b.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(primary ? 0x66FFFFFF : 0x33FFFFFF), content, null));
+        b.setClickable(true);
+        b.setFocusable(true);
         return b;
     }
 
-    private void togglePanel() {
-        panelVisible = !panelVisible;
-        if (panelVisible) {
-            panel.setVisibility(VISIBLE);
-            panel.setAlpha(0f);
-            panel.setTranslationY(-dp(12));
-            panel.animate().alpha(1f).translationY(0f).setDuration(180).start();
-        } else {
-            panel.setVisibility(GONE);
+    // ---------- tab / panel ----------
+
+    private void selectTab(int index) {
+        for (int i = 0; i < 3; i++) {
+            boolean active = i == index;
+            if (pages[i] != null) {
+                pages[i].setVisibility(active ? VISIBLE : GONE);
+                if (active) {
+                    pages[i].setAlpha(0f);
+                    pages[i].animate().alpha(1f).setDuration(150).start();
+                }
+            }
+            TextView pill = tabs[i];
+            if (pill == null) continue;
+            if (active) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{0x338B5CF6, 0x335865F2});
+                g.setCornerRadius(dp(999));
+                g.setStroke(Math.max(1, dp(1)), 0x558B5CF6);
+                pill.setBackground(g);
+                pill.setTextColor(0xFFFFFFFF);
+            } else {
+                pill.setBackground(rounded(0x00000000, 999));
+                pill.setTextColor(MUTED);
+            }
         }
+        if (index == 1) scrollLogToBottom();
+    }
+
+    private void scrollLogToBottom() {
+        if (logScroll == null) return;
+        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void togglePanel() {
+        if (panelVisible) closePanel();
+        else openPanel();
+    }
+
+    private void openPanel() {
+        panelVisible = true;
+        panel.setVisibility(VISIBLE);
+        panel.setAlpha(0f);
+        panel.setScaleX(0.96f);
+        panel.setScaleY(0.96f);
+        panel.post(() -> {
+            if (!panelVisible) return;
+            panel.setPivotX(panel.getWidth() / 2f);
+            panel.setPivotY(0f);
+            panel.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        });
+    }
+
+    private void closePanel() {
+        if (!panelVisible) return;
+        panelVisible = false;
+        panel.animate()
+                .alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                .setDuration(130)
+                .withEndAction(() -> panel.setVisibility(GONE))
+                .start();
     }
 
     // ---------- chạy script ----------
@@ -268,23 +555,39 @@ public class FloatingMenu extends FrameLayout {
             log("không có script để chạy.", MUTED);
             return;
         }
-        log("> " + src.split("\n", 2)[0], 0xFFB49CFF);
-        status.setText("đang chạy...");
+        if (executor.isShutdown()) return;
         final String script = src;
+        String first = script.trim().split("\n", 2)[0];
+        if (first.length() > 80) first = first.substring(0, 80) + "...";
+        log("> " + first, ECHO);
+        ExecLog.w(activity, "chạy script (" + script.length() + " ký tự)");
+
+        pending++;
+        updateRunState();
         executor.submit(() -> {
             String result;
             try {
                 result = ConsoleActivity.nativeExecute(script);
             } catch (Throwable t) {
                 result = "error: " + t;
+                ExecLog.w(activity, "nativeExecute lỗi", t);
             }
             final String out = result;
             ui.post(() -> {
-                log(out == null || out.trim().isEmpty() ? "ok" : out.trim(),
-                        isError(out) ? RED : GREEN);
-                status.setText("sẵn sàng");
+                appendResult(out);
+                pending--;
+                updateRunState();
             });
         });
+    }
+
+    private void appendResult(String out) {
+        if (out == null || out.trim().isEmpty()) {
+            log("(không có kết quả)", MUTED);
+            return;
+        }
+        String s = out.trim();
+        log(s, isError(s) ? RED : GREEN);
     }
 
     private static boolean isError(String out) {
@@ -294,32 +597,76 @@ public class FloatingMenu extends FrameLayout {
                 || s.contains("attempt to") || s.contains("stack traceback");
     }
 
-    private void log(String line, int color) {
-        ui.post(() -> {
+    private void updateRunState() {
+        boolean idle = pending == 0;
+        if (runButton != null) {
+            runButton.setEnabled(idle);
+            runButton.setAlpha(idle ? 1f : 0.55f);
+        }
+        if (status != null) {
+            status.setText(idle ? "sẵn sàng" : "đang chạy " + pending + " script...");
+            status.setTextColor(idle ? MUTED : CYAN);
+        }
+    }
+
+    // ---------- log ----------
+
+    private void log(final String line, final int color) {
+        Runnable task = () -> {
+            if (logList == null) return;
             TextView tv = new TextView(activity);
             tv.setText(line);
             tv.setTextSize(11);
             tv.setTextColor(color);
             tv.setTypeface(Typeface.MONOSPACE);
             tv.setTextIsSelectable(true);
-            output.addView(tv);
-            while (output.getChildCount() > 200) output.removeViewAt(0);
-            outputScroll.post(() -> outputScroll.fullScroll(View.FOCUS_DOWN));
-        });
+            tv.setLineSpacing(dp(2), 1f);
+            tv.setPadding(0, dp(2), 0, dp(2));
+            logList.addView(tv, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            tv.setAlpha(0f);
+            tv.animate().alpha(1f).setDuration(160).start();
+            while (logList.getChildCount() > MAX_LOG_LINES) logList.removeViewAt(0);
+            scrollLogToBottom();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run();
+        else ui.post(task);
     }
+
+    // ---------- lưu script ----------
 
     private void saveScript() {
         final EditText name = new EditText(activity);
         name.setHint("tên script");
-        new AlertDialog.Builder(activity)
+        name.setHintTextColor(DIM);
+        name.setTextColor(TEXT);
+        name.setSingleLine(true);
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        int pad = dp(12);
+        name.setPadding(pad, pad, pad, pad);
+
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Lưu script")
                 .setView(name)
-                .setPositiveButton("Lưu", (d, w) -> {
-                    File f = ScriptStore.save(activity, name.getText().toString(),
-                            editor.getText().toString());
-                    log("đã lưu: " + f.getName(), GREEN);
-                })
                 .setNegativeButton("Huỷ", null)
-                .show();
+                .setPositiveButton("Lưu", null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(PURPLE);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(MUTED);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String n = name.getText().toString().trim();
+                if (n.isEmpty()) {
+                    name.setError("nhập tên script");
+                    return;
+                }
+                File f = ScriptStore.save(activity, n, editor.getText().toString());
+                ExecLog.w(activity, "lưu script: " + f.getName());
+                dialog.dismiss();
+                log("đã lưu: " + f.getName(), GREEN);
+            });
+        });
+        dialog.show();
     }
 }

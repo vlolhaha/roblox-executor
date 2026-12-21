@@ -85,6 +85,7 @@ def patch_manifest(path, label):
             "</application>",
             '<provider android:name="com.roblox.client.executor.ExecutorInitProvider" '
             f'android:authorities="{pkg}.executor.init" android:exported="false" '
+            'android:multiprocess="true" '
             'android:initOrder="1000" /></application>', 1)
 
     open(path, "w", encoding="utf-8").write(text)

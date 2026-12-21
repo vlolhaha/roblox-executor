@@ -13,9 +13,14 @@ public class ExecutorInitProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
-        Context ctx = getContext();
-        if (ctx instanceof Application) {
-            ((Application) ctx).registerActivityLifecycleCallbacks(new MenuAttacher());
+        try {
+            Context ctx = getContext();
+            ExecLog.w(ctx, "provider start");
+            if (ctx instanceof Application) {
+                ((Application) ctx).registerActivityLifecycleCallbacks(new MenuAttacher());
+            }
+        } catch (Throwable t) {
+            ExecLog.w(getContext(), "provider fail", t);
         }
         return false;
     }
