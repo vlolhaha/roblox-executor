@@ -321,6 +321,9 @@ public class FloatingMenu extends FrameLayout {
         editor.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // không cho Android mở khung nhập fullscreen/extract
+        editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
         editor.setHorizontallyScrolling(false);
         editor.setBackground(rounded(CARD, 12));
         editor.setPadding(dp(12), dp(10), dp(12), dp(10));
