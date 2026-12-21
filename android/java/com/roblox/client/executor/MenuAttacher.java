@@ -3,8 +3,6 @@ package com.roblox.client.executor;
 import android.app.Activity;
 import android.app.Application;
 import android.os.Bundle;
-import android.view.SurfaceView;
-import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -17,19 +15,8 @@ class MenuAttacher implements Application.ActivityLifecycleCallbacks {
 
     static boolean isHostActivity(Activity a) {
         String name = a.getClass().getName();
-        return name.contains("MainGameActivity") || name.contains("ActivityNativeMain")
-                || name.contains("ConsoleActivity");
-    }
-
-    private static boolean hasSurface(View v) {
-        if (v instanceof SurfaceView || v instanceof TextureView) return true;
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); ++i) {
-                if (hasSurface(g.getChildAt(i))) return true;
-            }
-        }
-        return false;
+        // ActivityNativeMain = activity của trải nghiệm; ConsoleActivity chỉ để test.
+        return name.contains("ActivityNativeMain") || name.contains("ConsoleActivity");
     }
 
     private void attachTo(final Activity a) {
@@ -46,8 +33,10 @@ class MenuAttacher implements Application.ActivityLifecycleCallbacks {
                             ViewGroup.LayoutParams.MATCH_PARENT));
                     ExecLog.w(a, "menu created");
                     decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-                        if (attached == a && menu != null) {
-                            menu.setVisibility(hasSurface(decor) ? View.VISIBLE : View.GONE);
+                        if (attached == a && menu != null && menu.getParent() == null) {
+                            decor.addView(menu, new ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT));
                         }
                     });
                 } else if (menu.getParent() == null) {
@@ -55,9 +44,8 @@ class MenuAttacher implements Application.ActivityLifecycleCallbacks {
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
                 }
-                // chỉ hiện khi đã vào trải nghiệm (có surface game), ẩn ở màn hình chính
-                menu.setVisibility(hasSurface(decor) ? View.VISIBLE : View.GONE);
-                ExecLog.w(a, "attach ok, surface=" + hasSurface(decor));
+                menu.setVisibility(View.VISIBLE);
+                ExecLog.w(a, "attach ok");
             } catch (Throwable t) {
                 ExecLog.w(a, "attach fail", t);
             }
