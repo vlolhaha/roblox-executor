@@ -49,6 +49,8 @@ bool install(uintptr_t target, void* handler) {
     std::memcpy(&t[6], &cont, 8);
 
     if (mprotect(tramp, (size_t)page, PROT_READ | PROT_EXEC) != 0) return false;
+    __builtin___clear_cache(reinterpret_cast<char*>(tramp),
+                            reinterpret_cast<char*>(tramp) + page);
     g_tramp = tramp;
 
     // 2) ghi hook vào đầu hàm (RW rồi trả về R-X)

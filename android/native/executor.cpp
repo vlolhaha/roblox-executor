@@ -627,14 +627,14 @@ static bool ensureInit() {
         }
         lua_State* L = globalState();
         if (!L) {
-            // dự phòng: bắt lua_State từ lua_pcall (đã xác định 0x23bef10)
+            // dự phòng: bắt lua_State từ lua_newthread (ít gọi, đã xác định)
             static bool hooked = false;
-            if (!hooked && g_offsets.luaPcall &&
-                hook::install(g_robloxBase + g_offsets.luaPcall,
+            if (!hooked && lua_newthread &&
+                hook::install(reinterpret_cast<uintptr_t>(lua_newthread),
                               (void*)hook_lua_pcall_entry)) {
                 hooked = true;
                 phase = 1;
-                g_initError = "chưa có state: đã gắn hook lua_pcall. Vào game chạy 1 script rồi thử lại.";
+                g_initError = "chưa có state: đã gắn hook lua_newthread. Vào game rồi thử lại.";
                 return false;
             }
             if (hooked && g_capturedL) {
