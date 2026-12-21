@@ -249,6 +249,7 @@ struct Sig {
     void** target;
     const char* pattern;
     intptr_t adjust; // pattern nằm giữa hàm -> trừ lùi về entry
+    bool optional;   // thiếu cũng không chặn init
 };
 
 static Sig kSigs[] = {
@@ -275,21 +276,30 @@ static Sig kSigs[] = {
     {"lua_remove", (void**)&lua_remove, "8B 00 00 54 68 1E 40 F9 00 D1 21 8B 04 00 00 14 E0 03 13 AA 96 09 3D 94", 68},
     {"lua_insert", (void**)&lua_insert, "F4 03 01 2A A8 00 10 36 62 42 00 91 E0 03 13 AA E1 03 13 AA 22 13 FF 97", 20},
     {"luau_load", (void**)&luau_load, "FF C3 02 D1 FD 7B 06 A9 FA 67 07 A9 F8 5F 08 A9 F6 57 09 A9 F4 4F 0A A9 FD 83 01 91 99 34 02 90", 0},
-    {"luau_compile", (void**)&luau_compile, "", 0},
+    {"luau_compile", (void**)&luau_compile, "", 0, true},
 };
 
+static std::string g_missingSigs;
+
 static bool resolve() {
+    g_missingSigs.clear();
     bool all = true;
     for (auto& s : kSigs) {
         if (!s.pattern[0]) {
             LOGI("thiếu pattern: %s", s.name);
-            all = false;
+            if (!s.optional) {
+                g_missingSigs += std::string(s.name) + " ";
+                all = false;
+            }
             continue;
         }
         uintptr_t addr = scan(g_robloxBase, g_robloxSize, s.pattern);
         if (!addr) {
             LOGI("không tìm thấy: %s", s.name);
-            all = false;
+            if (!s.optional) {
+                g_missingSigs += std::string(s.name) + " ";
+                all = false;
+            }
             continue;
         }
         *s.target = reinterpret_cast<void*>((intptr_t)addr + s.adjust);
@@ -612,7 +622,7 @@ static bool ensureInit() {
             return false;
         }
         if (!resolve()) {
-            g_initError = "thiếu signature hàm Luau (xem kSigs)";
+            g_initError = "thiếu signature: " + g_missingSigs;
             return false;
         }
         lua_State* L = globalState();
