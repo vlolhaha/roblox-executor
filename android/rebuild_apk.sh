@@ -78,6 +78,8 @@ if [ -f decoded/res/values-v34/colors.xml ]; then
 fi
 
 java -Xmx4g -jar "$APKTOOL" b decoded -o patched-unsigned.apk >/dev/null
+# không cần decoded nữa - xoá để đủ chỗ cho align/sign
+rm -rf decoded
 
 python3 - "$LIB" "$DEX" <<'PY'
 import sys, zipfile
