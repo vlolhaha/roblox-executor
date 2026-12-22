@@ -640,7 +640,7 @@ static bool ensureInit() {
         }
         lua_State* L = globalState();
         if (!L) {
-#ifdef EXECUTOR_HAS_SHADOWHOOK
+#ifdef EXECUTOR_ENABLE_HOOK
             // dự phòng: bắt lua_State từ lua_newthread bằng ShadowHook
             if (lua_newthread) {
                 if (shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false) != 0) {
