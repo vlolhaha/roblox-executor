@@ -180,6 +180,13 @@ static uintptr_t g_robloxBase = 0;
 static size_t g_robloxSize = 0;
 static lua_State* g_thread = nullptr;
 
+// Thân loadstring nội bộ của Roblox @base+0x419ea70 và stack canary slot
+extern "C" int robloxLoadstringBody(void* L, uintptr_t globalState,
+                                    uintptr_t body, uintptr_t canary,
+                                    uintptr_t canaryPtr);
+static uintptr_t g_loadstringBody = 0;
+static uintptr_t g_canaryPtr = 0;
+
 // thread bắt được từ hook lua_newthread (Dobby)
 static void* g_capturedThread = nullptr;
 static lua_State* (*g_origNewthread)(lua_State*) = nullptr;
@@ -410,6 +417,15 @@ static bool resolve() {
         }
         *s.target = reinterpret_cast<void*>((intptr_t)addr + s.adjust);
     }
+
+    // 4 lệnh đầu của thân loadstring sau capability check (0x419ea70):
+    //   add x2, sp, #8 ; mov x0, x19 ; mov w1, #1 ; bl luaL_checklstring
+    g_loadstringBody = scan(g_robloxBase, g_robloxSize,
+                            "E2 23 00 91 E0 03 13 AA 21 00 80 52 28 F7 86 97");
+    // APS2 relocated slot chứa con trỏ tới stack canary (adrp x23, 0x69e6000; ldr x23,[x23,#2216])
+    g_canaryPtr = readMem<uintptr_t>(g_robloxBase + 0x69e6000 + 2216);
+    LOGI("loadstringBody=%llx canaryPtr=%llx",
+         (unsigned long long)g_loadstringBody, (unsigned long long)g_canaryPtr);
     return all;
 }
 
@@ -468,6 +484,7 @@ static uintptr_t identityContext() {
 
 static int g_savedSec = -1;
 static int g_savedCtx = -1;
+static bool robloxCompileLoad(lua_State* L, const char* src, size_t len, std::string& err);
 
 // nâng identity tạm thời trong lúc chạy script
 static void elevateIdentity(int identity) {
@@ -521,6 +538,33 @@ static std::string valueToString(lua_State* L, int i) {
     default:
         return "<value>";
     }
+}
+
+// 23557d0(L): [ [L+96] + 24 ] + 40 -> global state dùng ở 419eb30
+static uintptr_t robloxGlobalState(lua_State* L) {
+    const uintptr_t p = readMem<uintptr_t>(reinterpret_cast<uintptr_t>(L) + 96);
+    if (!p) return 0;
+    const uintptr_t q = readMem<uintptr_t>(p + 24);
+    if (!q) return 0;
+    return readMem<uintptr_t>(q + 40);
+}
+
+// Chạy compiler + luau_load nội bộ của Roblox qua thân loadstring @0x419ea70.
+// Bỏ qua check capability @0x419ea54 -> bytecode do chính Roblox sinh ra,
+// nên khớp định dạng và không vướng bytecode auth. Kết quả là closure ở đỉnh stack.
+static bool robloxCompileLoad(lua_State* L, const char* src, size_t len, std::string& err) {
+    if (!g_loadstringBody || !g_canaryPtr) return false;
+    const uintptr_t canary = readMem<uintptr_t>(g_canaryPtr);
+    if (!canary) return false;
+    const uintptr_t global = robloxGlobalState(L);
+    lua_settop(L, 0);
+    lua_pushlstring(L, src, len);
+    robloxLoadstringBody(L, global, g_loadstringBody, canary, g_canaryPtr);
+    const int n = lua_gettop(L);
+    if (n > 0 && lua_type(L, -1) == LUA_TFUNCTION) return true;
+    if (n > 0 && lua_type(L, -1) == LUA_TSTRING) err = valueToString(L, -1);
+    lua_settop(L, 0);
+    return false;
 }
 
 static int api_print(lua_State* L) {
@@ -692,16 +736,25 @@ static int api_loadstring(lua_State* L) {
         code = body;
     }
 
+    // Ưu tiên: compiler + loader nội bộ của Roblox (@0x419ea70)
+    std::string firstErr;
+    if (robloxCompileLoad(L, code.data(), code.size(), firstErr))
+        return 1;
+
+    // Dự phòng: tự compile bằng Luau bundle rồi nạp bytecode
     std::string bytecode, err;
     if (!compileSource(code.data(), code.size(), bytecode, err)) {
         lua_pushnil(L);
-        lua_pushstring(L, err.c_str());
+        lua_pushstring(L, (firstErr + " | " + err).c_str());
         return 2;
     }
     if (luau_load(L, "@executor", bytecode.data(), bytecode.size(), 0) != LUA_OK) {
-        // luau_load đã đẩy thông báo lỗi; đổi thành (nil, err)
+        size_t n = 0;
+        const char* s = lua_tolstring(L, -1, &n);
+        std::string msg = s ? std::string(s, n) : "?";
+        lua_settop(L, 0);
         lua_pushnil(L);
-        lua_insert(L, 1);
+        lua_pushstring(L, (firstErr + " | " + msg).c_str());
         return 2;
     }
     return 1;
@@ -785,19 +838,29 @@ static std::string executeScript(const std::string& src) {
     elevateIdentity(kExecutorIdentity);
 
     std::string result;
-    std::string bytecode, err;
-    if (!compileSource(src.data(), src.size(), bytecode, err)) {
-        result = "[lỗi compile] " + err;
-    } else if (luau_load(g_thread, "@executor", bytecode.data(), bytecode.size(), 0) != LUA_OK) {
-        const char* msg = lua_tolstring(g_thread, -1, nullptr);
-        result = g_output + "[lỗi load] " + (msg ? msg : "?") + "\n";
-        lua_settop(g_thread, 0);
-    } else if (lua_pcall(g_thread, 0, 0, 0) != LUA_OK) {
-        const char* msg = lua_tolstring(g_thread, -1, nullptr);
-        result = g_output + "[lỗi chạy] " + (msg ? msg : "?") + "\n";
-        lua_settop(g_thread, 0);
-    } else {
-        result = g_output.empty() ? "ok" : g_output;
+    std::string firstErr;
+    // Ưu tiên: compiler + loader nội bộ Roblox (@0x419ea70)
+    bool loaded = robloxCompileLoad(g_thread, src.data(), src.size(), firstErr);
+    if (!loaded) {
+        std::string bytecode, err;
+        if (!compileSource(src.data(), src.size(), bytecode, err)) {
+            result = g_output + "[lỗi compile] " + firstErr + " | " + err + "\n";
+        } else if (luau_load(g_thread, "@executor", bytecode.data(), bytecode.size(), 0) != LUA_OK) {
+            const char* msg = lua_tolstring(g_thread, -1, nullptr);
+            result = g_output + "[lỗi load] " + firstErr + " | " + (msg ? msg : "?") + "\n";
+            lua_settop(g_thread, 0);
+        } else {
+            loaded = true;
+        }
+    }
+    if (loaded) {
+        if (lua_pcall(g_thread, 0, 0, 0) != LUA_OK) {
+            const char* msg = lua_tolstring(g_thread, -1, nullptr);
+            result = g_output + "[lỗi chạy] " + (msg ? msg : "?") + "\n";
+            lua_settop(g_thread, 0);
+        } else {
+            result = g_output.empty() ? "ok" : g_output;
+        }
     }
 
     restoreIdentity();

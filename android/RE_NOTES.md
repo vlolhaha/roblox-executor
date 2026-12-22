@@ -138,9 +138,40 @@ Bằng chứng cho thấy identity **không** nằm trực tiếp trong `lua_Sta
   (execmod / W^X), không phải bug hook. => KHÔNG dùng inline hook text; đã bỏ khỏi executor.
 - Hướng còn lại: tìm offset `dataModel`/`findService` để lấy state qua ScriptContext (không sửa code Roblox).
 
+## loadstring nội bộ / bytecode auth (2.750.2046)
+
+- `0x419e910`: C closure `loadstring()` của Roblox. Prologue:
+  `sub sp,sp,#0x1a0`, `adrp x23,0x69e6000; ldr x23,[x23,#2216]` (con trỏ stack canary),
+  `stur *x23, [x29,#-8]` với `x29=sp+0x160`.
+- `0x419e93c`: `2363880(L)` lấy identity object; `w0 bit3` báo lỗi
+  `"loadstring() is not available in RobloxScript context."` @`0x33d008`.
+- `0x419ea54`: capability check `2207c3c(identityObj, 0x20000, "call", "loadstring")`,
+  báo `"loadstring() is not available."` @`0x3b7040`.
+- **`0x419ea70`**: thân sau mọi check. Đây là đường thực thi chính:
+  1. `235c71c(L, 1, &len)` = `luaL_checklstring` -> `x22 = src`, `[sp+8] = len`
+  2. `23cf730(L, 2, src, 0)` = `lua_pushlstring`
+  3. `23551f0(L, -10001, 0)` -> chunkname/env
+  4. `1d71fe8(sp+0x10, src, len)` + `22b6fa0` = **compiler nội bộ Roblox**
+     (xuất std::string bytecode tại `sp+0xb0`)
+  5. `2355d5c(L, sp+0xb0, ..., 0, 0)` = `lua_load` có check magic
+     `0xe009325b4a107a52` (`\x50\x1a\x0a...`) + bytecode auth
+  6. `23557ec` + `2358a80(L, -1, ...)` = gán identity lên closure, trả 1 giá trị
+  7. `419eb4c`: so sánh `[x29-8]` với `*x23`, epilogue khôi phục x19/x20/x21/x22/x23/x28/x29/x30 rồi `ret`.
+- Bytecode do chính compiler Roblox sinh ra nên luôn khớp auth; không cần signing key.
+- `native/roblox_body.S` dựng frame y hệt `0x419e910` (canary + epilogue slots),
+  đặt `x19=L`, `x20=23557d0(L)`, `x23=canaryPtr`, `x29=sp+0x160`, rồi `br` tới
+  `0x419ea70`. Không sửa một byte nào của `libroblox.so` (data-only, không W^X).
+- `native/executor.cpp`: `resolve()` tìm `0x419ea70` bằng pattern 4 lệnh đầu
+  (`E2 23 00 91 E0 03 13 AA 21 00 80 52 28 F7 86 97`) và canaryPtr tại
+  `base + 0x69e6000 + 2216`; `robloxCompileLoad()` đẩy source vào stack index 1
+  rồi gọi stub; `executeScript` + `api_loadstring` dùng đường này trước,
+  `compileSource` + `luau_load` chỉ là dự phòng.
+- `0x2356308` (`kSigs["luau_load"]`) là `lua_load` nhận **bytecode**, không tự compile
+  source. `0x2355d5c` cũng là `lua_load` (có check magic/auth); không gọi trực tiếp
+  với source thô.
+
 ## Việc còn lại
 
-1. Xác định `luau_load` thật (ứng viên 0x31bc784 / 0x31bcd04 / 0x31bd27c)
-2. Offset `identity` (RobloxExtraSpace / TLS)
-3. Offset `lua_State*` trong ScriptContext
-4. Pattern cho các hàm còn lại trong `kSigs`
+1. Test trên máy thật: log `loadstringBody=... canaryPtr=...`, thử `print("hello")`
+2. Nếu `canaryPtr` lệch trên bản VNG/Intl, kiểm tra pattern APS2 tại `0x69e6a08`
+3. Cập nhật pattern `0x419ea70` khi Roblox đổi bản

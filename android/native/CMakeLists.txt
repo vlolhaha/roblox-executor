@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
-project(executor LANGUAGES CXX)
+project(executor LANGUAGES CXX ASM)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(executor SHARED executor.cpp)
+add_library(executor SHARED executor.cpp roblox_body.S)
 target_link_libraries(executor PRIVATE android log)
 # Android 15+ yêu cầu page size 16KB cho native lib
 target_link_options(executor PRIVATE -Wl,-z,max-page-size=16384)
