@@ -8,11 +8,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <csetjmp>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -242,6 +245,96 @@ static T readMem(uintptr_t addr) {
     if (!addr) return value;
     std::memcpy(&value, reinterpret_cast<void*>(addr), sizeof(T));
     return value;
+}
+
+// ---------- dò lua_State trong bộ nhớ (không cần offset) ----------
+static sigjmp_buf g_probeJmp;
+
+static void probeSegv(int) {
+    siglongjmp(g_probeJmp, 1);
+}
+
+static bool safeReadPtr(uintptr_t addr, uintptr_t& out) {
+    if (sigsetjmp(g_probeJmp, 1) != 0) return false;
+    out = *reinterpret_cast<volatile uintptr_t*>(addr);
+    return true;
+}
+
+struct Region {
+    uintptr_t start, end;
+};
+
+static std::vector<Region> readableRegions() {
+    std::vector<Region> out;
+    std::ifstream f("/proc/self/maps");
+    std::string line;
+    while (std::getline(f, line)) {
+        unsigned long long s = 0, e = 0;
+        char perms[8] = {0};
+        if (std::sscanf(line.c_str(), "%llx-%llx %7s", &s, &e, perms) == 3 &&
+            perms[0] == 'r') {
+            out.push_back({(uintptr_t)s, (uintptr_t)e});
+        }
+    }
+    return out;
+}
+
+// kiểm tra cấu trúc lua_State theo layout đã verify
+static bool plausibleState(uintptr_t p) {
+    const uintptr_t top = *reinterpret_cast<const uintptr_t*>(p + 56);
+    const uintptr_t base = *reinterpret_cast<const uintptr_t*>(p + 32);
+    const uintptr_t stack = *reinterpret_cast<const uintptr_t*>(p + 64);
+    const uintptr_t last = *reinterpret_cast<const uintptr_t*>(p + 40);
+    const uintptr_t ci = *reinterpret_cast<const uintptr_t*>(p + 48);
+    const uintptr_t global = *reinterpret_cast<const uintptr_t*>(p + 24);
+    if (stack < 0x10000 || last <= stack || last - stack > 0x400000) return false;
+    if (base < stack || base > last) return false;
+    if (top < base || top > last) return false;
+    if (((stack | top | base | last) & 15) != 0) return false;
+    if (ci < 0x10000 || global < 0x10000) return false;
+    uintptr_t dummy = 0;
+    if (!safeReadPtr(ci, dummy)) return false;
+    if (!safeReadPtr(global, dummy)) return false;
+    return true;
+}
+
+// xác thực bằng Luau thật: registry[2] (globals) phải là table và có "game"
+static lua_State* probeState(uintptr_t p) {
+    if (!lua_rawgeti || !lua_getfield || !lua_type || !lua_settop) return nullptr;
+    if (sigsetjmp(g_probeJmp, 1) != 0) return nullptr;
+    auto* L = reinterpret_cast<lua_State*>(p);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+    if (lua_type(L, -1) != 6) { // 6 = table
+        lua_settop(L, -2);
+        return nullptr;
+    }
+    lua_getfield(L, -1, "game");
+    const int tag = lua_type(L, -1);
+    lua_settop(L, -3);
+    return tag > 0 ? L : nullptr;
+}
+
+static lua_State* scanForState() {
+    struct sigaction oldSegv{}, oldBus{};
+    struct sigaction act{};
+    act.sa_handler = probeSegv;
+    sigemptyset(&act.sa_mask);
+    sigaction(SIGSEGV, &act, &oldSegv);
+    sigaction(SIGBUS, &act, &oldBus);
+
+    lua_State* found = nullptr;
+    for (const Region& r : readableRegions()) {
+        for (uintptr_t p = (r.start + 7) & ~(uintptr_t)7; p + 136 < r.end; p += 8) {
+            if (!plausibleState(p)) continue;
+            found = probeState(p);
+            if (found) break;
+        }
+        if (found) break;
+    }
+
+    sigaction(SIGSEGV, &oldSegv, nullptr);
+    sigaction(SIGBUS, &oldBus, nullptr);
+    return found;
 }
 
 template <typename T>
@@ -620,7 +713,7 @@ static std::string g_initError;
 static void setupState(lua_State* L) {
     g_thread = lua_newthread(L);
     if (!g_thread) return;
-    setIdentity(g_thread, 7);
+    // identity: chưa xác định chắc chắn - chưa ghi để tránh crash
     registerFunctions(g_thread);
 }
 
@@ -659,7 +752,10 @@ static bool ensureInit() {
                 return false;
             }
 #endif
-            g_initError = "không lấy được Luau state (thiếu offset dataModel/findService trong offsets.hpp)";
+            L = scanForState(); // dò lua_State trong bộ nhớ - không sửa code Roblox
+        }
+        if (!L) {
+            g_initError = "không lấy được Luau state";
             return false;
         }
         setupState(L);

@@ -97,6 +97,8 @@ print('dex:', f'classes{i}.dex')
 PY
 
 "$BT/zipalign" -f -p 4 patched-unsigned.apk aligned.apk
+# xoá bản chưa align để đủ chỗ cho bước ký
+rm -f patched-unsigned.apk
 "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --ks-key-alias executor --out "$OUT" aligned.apk
 
