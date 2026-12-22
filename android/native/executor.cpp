@@ -643,7 +643,10 @@ static bool ensureInit() {
 #ifdef EXECUTOR_HAS_SHADOWHOOK
             // dự phòng: bắt lua_State từ lua_newthread bằng ShadowHook
             if (lua_newthread) {
-                shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false);
+                if (shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false) != 0) {
+                    g_initError = "shadowhook init lỗi " + std::to_string(shadowhook_get_init_errno());
+                    return false;
+                }
                 void* stub = shadowhook_hook_func_addr((void*)lua_newthread,
                                                        (void*)hookNewthread,
                                                        (void**)&g_origNewthread);
@@ -652,6 +655,8 @@ static bool ensureInit() {
                     g_initError = "chưa có state: đã gắn hook lua_newthread. Vào game rồi thử lại.";
                     return false;
                 }
+                g_initError = "hook lua_newthread lỗi mã " + std::to_string(shadowhook_get_errno());
+                return false;
             }
 #endif
             g_initError = "không lấy được Luau state (thiếu offset dataModel/findService trong offsets.hpp)";
@@ -725,6 +730,11 @@ static jstring executeJni(JNIEnv* env, jstring script) {
 
     g_env = nullptr;
     return newJString(env, out);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_roblox_client_executor_ConsoleActivity_nativePrepare(JNIEnv*, jclass) {
+    ensureInit();
 }
 
 extern "C" JNIEXPORT jstring JNICALL

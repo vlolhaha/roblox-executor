@@ -12,6 +12,13 @@ public final class MenuBootstrap {
 
     public static void attach(final Activity a) {
         if (a == null) return;
+        // gắn hook sớm để bắt state trước khi người dùng mở menu
+        new Thread(() -> {
+            try {
+                ConsoleActivity.nativePrepare();
+            } catch (Throwable ignored) {
+            }
+        }, "asynctas-prepare").start();
         a.runOnUiThread(() -> {
             try {
                 final ViewGroup decor = (ViewGroup) a.getWindow().getDecorView();

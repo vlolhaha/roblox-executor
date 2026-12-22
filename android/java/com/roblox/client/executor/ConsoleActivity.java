@@ -48,6 +48,9 @@ public class ConsoleActivity extends Activity {
 
     static native String nativeExecute(String script);
 
+    // gắn hook sớm (gọi từ MenuBootstrap khi app khởi động)
+    static native void nativePrepare();
+
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
 
